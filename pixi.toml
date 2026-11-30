@@ -1,0 +1,15 @@
+[workspace]
+name = "aiida-eon"
+channels = ["conda-forge"]
+platforms = ["linux-64", "linux-aarch64", "osx-arm64"]
+
+# The plugin supports Python 3.11 and 3.12 (the CI matrix); pip installs
+# the package and aiida-core 2.x with the tests extra.
+[dependencies]
+python = ">=3.11,<3.13"
+pip = "*"
+pytest = ">=7"
+
+[tasks]
+install = "pip install -e '.[tests]'"
+test = { cmd = "pytest -q", depends-on = ["install"] }
