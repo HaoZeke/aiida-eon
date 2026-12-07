@@ -54,6 +54,37 @@ def test_calculation_spec_ports():
     assert spec.inputs["metadata"]["options"]["parser_name"].default == "eon"
 
 
+def test_condata_persists_compatibility_and_frame_metadata(tmp_path):
+    from aiida.manage.configuration import load_profile
+    from aiida.manage.manager import get_manager
+    from aiida.storage.sqlite_temp import SqliteTempBackend
+    from aiida_eon.data import ConData
+
+    manager = get_manager()
+    previous = manager.get_profile()
+    profile = load_profile(
+        SqliteTempBackend.create_profile("test-aiida-eon-condata"),
+        allow_switch=True,
+    )
+    try:
+        path = tmp_path / "pos.con"
+        path.write_text(
+            '# {"generator": "eon", "units": {"energy": "eV"}}\n1\n',
+            encoding="utf-8",
+        )
+        node = ConData.from_path(path)
+        assert node.compatibility["schema"] == "eon.compatibility.v1"
+        assert node.compatibility["readcon"]["spec_version"] == 3
+        assert node.frame_metadata is not None
+        assert node.frame_metadata["generator"] == "eon"
+        assert node.frame_metadata["units"]["energy"] == "eV"
+        assert '"generator": "eon"' in node.get_text()
+    finally:
+        manager.unload_profile()
+        if previous is not None:
+            load_profile(previous, allow_switch=True)
+
+
 def test_workchain_specs_expose_calc():
     from aiida_eon.workflows import EonAkmcWorkChain, EonMinimizeWorkChain, EonNebWorkChain
 

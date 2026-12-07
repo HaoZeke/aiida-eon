@@ -3,8 +3,19 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from aiida.orm import SinglefileData
+
+from ..io import parse_con_frame_metadata
+
+CON_COMPATIBILITY = {
+    "schema": "eon.compatibility.v1",
+    "readcon": {"spec_version": 3, "min_version": "0.14.7"},
+    "eon_schema": {"min_version": "0.2.0"},
+    "rgpycrumbs": {"min_version": "1.10.4"},
+    "chemparseplot": {"min_version": "1.9.17"},
+}
 
 
 class ConData(SinglefileData):
@@ -17,6 +28,20 @@ class ConData(SinglefileData):
 
     def __init__(self, file, filename: str | None = None, **kwargs):
         super().__init__(file=file, filename=filename or "pos.con", **kwargs)
+        self.base.attributes.set("compatibility", CON_COMPATIBILITY)
+        frame_meta = parse_con_frame_metadata(self.get_text())
+        if frame_meta is not None:
+            self.base.attributes.set("frame_metadata", frame_meta)
+
+    @property
+    def compatibility(self) -> dict[str, Any]:
+        """Versioned CON and stack compatibility metadata."""
+        return self.base.attributes.get("compatibility")
+
+    @property
+    def frame_metadata(self) -> dict[str, Any] | None:
+        """Parsed readcon spec-3 frame metadata JSON from the CON header, if present."""
+        return self.base.attributes.get("frame_metadata", None)
 
     @classmethod
     def from_path(cls, path: str | Path, filename: str | None = None) -> ConData:

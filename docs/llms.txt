@@ -1,0 +1,19 @@
+# aiida-eon
+
+> AiiDA 2 plugin for eOn: `eonclient` calculations, `ConData` geometry provenance, results parsing, and PES exploration workchains.
+
+- Source: https://github.com/HaoZeke/aiida-eon
+- Ecosystem: eOn (`https://eondocs.org`), `eon-schema`, `rgpycrumbs`, `chemparseplot`, `readcon`
+
+## Entry Points
+
+- `aiida.calculations`: `eon = aiida_eon.calculations:EonCalculation`
+- `aiida.parsers`: `eon = aiida_eon.parsers:EonParser`
+- `aiida.data`: `eon.con = aiida_eon.data.con:ConData`
+- `aiida.workflows`: `eon.minimize`, `eon.neb`, `eon.saddle`, `eon.process_search`, `eon.prefactor`, `eon.akmc`
+
+## Provenance & Semantics
+
+- `results_dat_to_dict` emits `schema: "eon.results.v1"` and `compatibility_record` (`eon.compatibility.v1`).
+- `ConData` persists `compatibility` (`eon.compatibility.v1`) and parsed readcon spec-3 `frame_metadata` when present.
+- `job_result_scalars` preserves `None` for absent energies, barriers, prefactors, and saddle displacements instead of defaulting to `0.0`.

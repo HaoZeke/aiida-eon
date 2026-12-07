@@ -8,6 +8,7 @@ come from ``chemparseplot.parse.eon.saddle_search.EONSaddleStatus``.
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any, Mapping
 
@@ -23,8 +24,170 @@ except ImportError:  # eon-schema < 0.2.3 (PyPI 0.2.2 has no jobs module)
 
 IniSections = dict[str, dict[str, Any]]
 
+RESULTS_SCHEMA = "eon.results.v1"
+COMPATIBILITY_SCHEMA = "eon.compatibility.v1"
+RESULTS_COMPATIBILITY = {
+    "con_spec_version": 3,
+    "readcon_min_version": "0.14.7",
+    "eon_schema_min_version": "0.2.0",
+    "rgpycrumbs_min_version": "1.10.4",
+    "chemparseplot_min_version": "1.9.17",
+}
+
+_REQUIRED_ENGINE_COMPAT_KEYS = frozenset(
+    {
+        "schema",
+        "protocol_version",
+        "abi_version",
+        "layout_version",
+    }
+)
+
 _TIMING_KEYS = frozenset({"time_seconds", "user_time", "system_time"})
 _KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def compatibility_record(parsed: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """Return the versioned stack identity carried by an eOn result.
+
+    The raw ``results.dat`` keys remain at the top level. This nested record is
+    the queryable provenance surface for consumers that need to reject an
+    artifact without inspecting filenames or the execution environment.
+    Missing engine build fields stay ``None`` rather than being inferred from
+    package versions.
+    """
+    values = parsed or {}
+    stamp = values.get("engine_compatibility")
+    if isinstance(stamp, str):
+        try:
+            decoded = json.loads(stamp)
+            stamp = decoded if isinstance(decoded, Mapping) else None
+        except json.JSONDecodeError:
+            stamp = None
+
+    has_complete_stamp = (
+        isinstance(stamp, Mapping)
+        and stamp.get("schema") == COMPATIBILITY_SCHEMA
+        and _REQUIRED_ENGINE_COMPAT_KEYS.issubset(stamp.keys())
+    )
+
+    if has_complete_stamp:
+        assert isinstance(stamp, Mapping)
+        return {
+            "schema": COMPATIBILITY_SCHEMA,
+            "readcon": {
+                "spec_version": stamp.get(
+                    "readconSpecVersion",
+                    values.get(
+                        "compatibility_con_spec_version",
+                        RESULTS_COMPATIBILITY["con_spec_version"],
+                    ),
+                ),
+                "min_version": stamp.get(
+                    "readconMinVersion",
+                    values.get(
+                        "compatibility_readcon_min_version",
+                        RESULTS_COMPATIBILITY["readcon_min_version"],
+                    ),
+                ),
+            },
+            "eon_schema": {
+                "min_version": stamp.get(
+                    "eonSchemaMinVersion",
+                    values.get(
+                        "compatibility_eon_schema_min_version",
+                        RESULTS_COMPATIBILITY["eon_schema_min_version"],
+                    ),
+                )
+            },
+            "rgpycrumbs": {
+                "min_version": stamp.get(
+                    "rgpycrumbsMinVersion",
+                    values.get(
+                        "compatibility_rgpycrumbs_min_version",
+                        RESULTS_COMPATIBILITY["rgpycrumbs_min_version"],
+                    ),
+                )
+            },
+            "chemparseplot": {
+                "min_version": stamp.get(
+                    "chemparseplotMinVersion",
+                    values.get(
+                        "compatibility_chemparseplot_min_version",
+                        RESULTS_COMPATIBILITY["chemparseplot_min_version"],
+                    ),
+                )
+            },
+            "engine": {
+                "id": stamp.get("engine_id", values.get("potential_type", "")),
+                "version": stamp.get("engine_version", values.get("engine_version")),
+                "protocol_version": stamp["protocol_version"],
+                "abi_version": stamp["abi_version"],
+                "layout_version": stamp["layout_version"],
+                "build_identity": stamp.get(
+                    "build_identity", values.get("engine_build_identity")
+                ),
+            },
+        }
+
+    return {
+        "schema": COMPATIBILITY_SCHEMA,
+        "readcon": {
+            "spec_version": values.get(
+                "compatibility_con_spec_version",
+                RESULTS_COMPATIBILITY["con_spec_version"],
+            ),
+            "min_version": values.get(
+                "compatibility_readcon_min_version",
+                RESULTS_COMPATIBILITY["readcon_min_version"],
+            ),
+        },
+        "eon_schema": {
+            "min_version": values.get(
+                "compatibility_eon_schema_min_version",
+                RESULTS_COMPATIBILITY["eon_schema_min_version"],
+            )
+        },
+        "rgpycrumbs": {
+            "min_version": values.get(
+                "compatibility_rgpycrumbs_min_version",
+                RESULTS_COMPATIBILITY["rgpycrumbs_min_version"],
+            )
+        },
+        "chemparseplot": {
+            "min_version": values.get(
+                "compatibility_chemparseplot_min_version",
+                RESULTS_COMPATIBILITY["chemparseplot_min_version"],
+            )
+        },
+        "engine": {
+            "id": values.get("engine_id", values.get("potential_type", "")),
+            "version": values.get("engine_version"),
+            "abi_version": values.get("engine_abi_version"),
+            "build_identity": values.get("engine_build_identity"),
+        },
+    }
+
+
+def parse_con_frame_metadata(text: str) -> dict[str, Any] | None:
+    """Extract readcon spec-3 JSON frame metadata from CON header lines, if present."""
+    for line in text.splitlines()[:4]:
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if stripped.startswith("#"):
+            stripped = stripped.lstrip("#").strip()
+        start = stripped.find("{")
+        end = stripped.rfind("}")
+        if start == -1 or end <= start:
+            continue
+        try:
+            decoded = json.loads(stripped[start : end + 1])
+        except json.JSONDecodeError:
+            continue
+        if isinstance(decoded, dict):
+            return decoded
+    return None
 
 
 def _parse_scalar(raw: str) -> Any:
@@ -66,13 +229,24 @@ def results_dat_to_dict(text: str) -> dict[str, Any]:
     contract and restores multi-word ``termination_reason_text``.
     """
     if _schema_results_dat_to_dict is None:
-        return _local_results_dat_to_dict(text)
-    parsed = _schema_results_dat_to_dict(text)
-    for line in text.splitlines():
-        parts = line.split()
-        if len(parts) > 2 and parts[-1] == "termination_reason_text":
-            parsed["termination_reason_text"] = " ".join(parts[:-1])
-    return parsed
+        parsed = _local_results_dat_to_dict(text)
+    else:
+        parsed = _schema_results_dat_to_dict(text)
+        for line in text.splitlines():
+            parts = line.split()
+            if len(parts) > 2 and parts[-1] in {
+                "termination_reason_text",
+                "engine_compatibility",
+            }:
+                parsed[parts[-1]] = " ".join(parts[:-1])
+    if not parsed:
+        return {}
+    return {
+        "schema": RESULTS_SCHEMA,
+        "compatibility": dict(RESULTS_COMPATIBILITY),
+        "compatibility_record": compatibility_record(parsed),
+        **parsed,
+    }
 
 
 def parse_fd_table(text: str) -> dict[str, Any]:
@@ -94,7 +268,13 @@ def parse_fd_table(text: str) -> dict[str, Any]:
             rows.append([float(item) for item in parts])
         except ValueError:
             extras.update(results_dat_to_dict(line))
-    out: dict[str, Any] = {"table": rows, **extras}
+    out: dict[str, Any] = {
+        "schema": RESULTS_SCHEMA,
+        "compatibility": dict(RESULTS_COMPATIBILITY),
+        "compatibility_record": compatibility_record(extras),
+        "table": rows,
+        **extras,
+    }
     if header is not None:
         out["table_header"] = header
     return out
@@ -128,34 +308,52 @@ def parse_results_dat(text: str, style: str = "value_key") -> dict[str, Any]:
     return results_dat_to_dict(text)
 
 
+def _optional_energy(parsed: Mapping[str, Any], *keys: str) -> Any:
+    """Return the first present value for ``keys``, or ``None`` if absent."""
+    for key in keys:
+        if key in parsed and parsed[key] is not None:
+            return parsed[key]
+    return None
+
+
 def job_result_scalars(parsed: Mapping[str, Any]) -> dict[str, Any]:
-    """JobResult-shaped view. Missing ``termination_reason`` stays None."""
+    """JobResult-shaped view.
+
+    Absent measurements (``termination_reason``, energetic quantities,
+    barriers, prefactors, saddle displacement) stay ``None`` rather than
+    silently defaulting to ``0.0`` so downstream AiiDA workflows can
+    distinguish an incomplete/failed calculation from a measured zero.
+    """
+    potential_energy = _optional_energy(parsed, "potential_energy", "Energy")
     out: dict[str, Any] = {
         "status_code": parsed.get("termination_reason"),
         "status_text": parsed.get("termination_reason_text", ""),
         "job_type": parsed.get("job_type", ""),
         "potential_type": parsed.get("potential_type", ""),
         "random_seed": parsed.get("random_seed", -1),
-        "potential_energy": parsed.get(
-            "potential_energy", parsed.get("Energy", 0.0)
+        "potential_energy": potential_energy,
+        "has_potential_energy": potential_energy is not None,
+        "potential_energy_saddle": _optional_energy(parsed, "potential_energy_saddle"),
+        "potential_energy_reactant": _optional_energy(
+            parsed, "potential_energy_reactant"
         ),
-        "potential_energy_saddle": parsed.get("potential_energy_saddle", 0.0),
-        "potential_energy_reactant": parsed.get("potential_energy_reactant", 0.0),
-        "potential_energy_product": parsed.get("potential_energy_product", 0.0),
-        "barrier_reactant_to_product": parsed.get(
-            "barrier_reactant_to_product", 0.0
+        "potential_energy_product": _optional_energy(
+            parsed, "potential_energy_product"
         ),
-        "barrier_product_to_reactant": parsed.get(
-            "barrier_product_to_reactant", 0.0
+        "barrier_reactant_to_product": _optional_energy(
+            parsed, "barrier_reactant_to_product"
         ),
-        "prefactor_reactant_to_product": parsed.get(
-            "prefactor_reactant_to_product", 0.0
+        "barrier_product_to_reactant": _optional_energy(
+            parsed, "barrier_product_to_reactant"
         ),
-        "prefactor_product_to_reactant": parsed.get(
-            "prefactor_product_to_reactant", 0.0
+        "prefactor_reactant_to_product": _optional_energy(
+            parsed, "prefactor_reactant_to_product"
         ),
-        "displacement_saddle_distance": parsed.get(
-            "displacement_saddle_distance", 0.0
+        "prefactor_product_to_reactant": _optional_energy(
+            parsed, "prefactor_product_to_reactant"
+        ),
+        "displacement_saddle_distance": _optional_energy(
+            parsed, "displacement_saddle_distance"
         ),
         "force_calls": {
             "total": parsed.get("total_force_calls", parsed.get("force_calls", 0)),
@@ -167,6 +365,9 @@ def job_result_scalars(parsed: Mapping[str, Any]) -> dict[str, Any]:
         "wall_time_seconds": parsed.get("time_seconds", 0.0),
         "user_time_seconds": parsed.get("user_time", 0.0),
         "system_time_seconds": parsed.get("system_time", 0.0),
+        "compatibility": parsed.get(
+            "compatibility_record", compatibility_record(parsed)
+        ),
     }
     if "simulation_time" in parsed:
         out["simulation_time"] = parsed["simulation_time"]
@@ -207,12 +408,17 @@ OUTPUT_CON_NAMES = (
 )
 
 __all__ = [
+    "COMPATIBILITY_SCHEMA",
     "EONSaddleStatus",
     "OUTPUT_CON_NAMES",
+    "RESULTS_COMPATIBILITY",
+    "RESULTS_SCHEMA",
+    "compatibility_record",
     "format_ini_value",
     "job_failed",
     "job_result_scalars",
     "link_label",
+    "parse_con_frame_metadata",
     "parse_fd_table",
     "parse_results_dat",
     "read_ini",
