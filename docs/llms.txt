@@ -3,6 +3,7 @@
 > AiiDA 2 plugin for eOn: `eonclient` calculations, `ConData` geometry provenance, results parsing, and PES exploration workchains.
 
 - Source: https://github.com/HaoZeke/aiida-eon
+- Docs (Org-mode): `docs/orgmode/index.org`, `docs/orgmode/elja.org`, `docs/orgmode/registry.org`
 - Ecosystem: eOn (`https://eondocs.org`), `eon-schema`, `rgpycrumbs`, `chemparseplot`, `readcon`
 
 ## Entry Points
