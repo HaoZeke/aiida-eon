@@ -1,0 +1,25 @@
+{
+  "projectTitle": "aiida-eon",
+  "description": "AiiDA plugin for the eOn long-timescale atomistic simulation package (AKMC, NEB, saddle search, and potential energy surface exploration).",
+  "folders": [
+    "docs",
+    "src",
+    "examples"
+  ],
+  "excludeFolders": [
+    ".git",
+    ".pixi",
+    "build",
+    "dist",
+    "tests",
+    "__pycache__"
+  ],
+  "excludeFiles": [
+    "pixi.lock",
+    "uv.lock"
+  ],
+  "rules": [
+    "Use AiiDA CalcJob and WorkChain entry points registered under pyproject.toml.",
+    "Preserve missing energies as None rather than coercing to 0.0 when parsing eOn .con structures."
+  ]
+}
