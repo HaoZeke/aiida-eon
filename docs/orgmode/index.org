@@ -1,0 +1,72 @@
+#+TITLE: aiida-eon
+
+AiiDA 2 plugin for [[https://github.com/TheochemUI/eOn][eOn]]. It schedules the =eonclient= binary: one
+calculation writes =config.ini= and the job =.con= files, runs the client,
+and parses =results.dat=.
+
+* Scope
+
+- =aiida.calculations= :: =eon = aiida_eon.calculations:EonCalculation=
+- =aiida.parsers= :: =eon = aiida_eon.parsers:EonParser=
+- =aiida.data= :: =eon.con = aiida_eon.data.con:ConData=
+- =aiida.workflows= :: =eon.minimize=, =eon.neb=, =eon.saddle=, =eon.process_search=, =eon.prefactor=, =eon.akmc=
+
+=config.ini= is generated through =rgpycrumbs.eon.helpers.write_eon_config= /
+=eon_schema.config.write_ini=. Saddle codes map through
+=chemparseplot.parse.eon.saddle_search.EONSaddleStatus=, and =.con= geometries
+convert to ASE atoms via =chemparseplot.parse.eon.con_io=.
+
+* Install
+
+#+begin_src shell
+pip install aiida-eon
+verdi plugin list aiida.calculations eon
+#+end_src
+
+Register a prebuilt binary:
+
+#+begin_src shell
+verdi code create core.code.installed \
+  --label eonclient \
+  --computer localhost \
+  --filepath-executable "$(command -v eonclient)" \
+  --default-calc-job-plugin eon
+#+end_src
+
+* Usage
+
+#+begin_src python
+from aiida import orm
+from aiida.engine import run
+from aiida.plugins import CalculationFactory, DataFactory
+
+EonCalculation = CalculationFactory("eon")
+ConData = DataFactory("eon.con")
+result = run(
+    EonCalculation,
+    code=orm.load_code("eonclient@localhost"),
+    parameters=orm.Dict(
+        dict={
+            "Main": {"job": "minimization"},
+            "Potential": {"potential": "lj"},
+            "Optimizer": {"opt_method": "lbfgs", "converged_force": 0.01},
+        }
+    ),
+    structure=ConData.from_path("pos.con"),
+)
+print(result["results"].get_dict()["potential_energy"])
+#+end_src
+
+* Guides
+
+- [[file:elja.org][Elja (University of Iceland HPC)]] — login-node AiiDA + Slurm setup and submission
+- [[file:registry.org][AiiDA plugin registry]] — upstream =aiida-registry= listing contract
+
+#+begin_export rst
+.. toctree::
+   :maxdepth: 2
+   :hidden:
+
+   elja
+   registry
+#+end_export

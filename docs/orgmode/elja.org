@@ -1,17 +1,16 @@
-<!-- vale proselint.Uncomparables = NO -->
-# Elja (University of Iceland HPC)
+#+TITLE: Elja (University of Iceland HPC)
 
-AiiDA runs on the Elja login node. Transport is `core.local`,
-scheduler is `core.slurm`. Compute nodes cannot compile; register a
-prebuilt `eonclient`.
+AiiDA runs on the Elja login node. Transport is =core.local=,
+scheduler is =core.slurm=. Compute nodes cannot compile; register a
+prebuilt =eonclient=.
 
-Login: `slogin1.rhi.hi.is` (`ssh elja`). Slurm account `chem-ui`,
-partition `s-normal` (`AllowGroups=HPC-Stefnir`). `any_cpu` is the
-other two-day CPU queue (`AllowGroups=HPC-Elja`).
+Login: =slogin1.rhi.hi.is= (=ssh elja=). Slurm account =chem-ui=,
+partition =s-normal= (~AllowGroups=HPC-Stefnir~). =any_cpu= is the
+other two-day CPU queue (~AllowGroups=HPC-Elja~).
 
-## Profile and computer
+* Profile and computer
 
-```shell
+#+begin_src shell
 python3 -m venv ~/aiida-venv
 ~/aiida-venv/bin/pip install 'aiida-core>=2.6,<3' aiida-eon
 git clone https://github.com/HaoZeke/aiida-eon.git
@@ -22,42 +21,41 @@ $verdi presto --profile-name eon
 $verdi computer setup --non-interactive --config examples/elja/computer.yml
 $verdi computer configure core.local elja-slurm
 $verdi computer test elja-slurm
-```
+#+end_src
 
-`examples/elja/computer.yml` sets label `elja-slurm`, hostname
-`localhost`, workdir `/users/home/{username}/aiida-eon-work`. After
+=examples/elja/computer.yml= sets label =elja-slurm=, hostname
+=localhost=, workdir =/users/home/{username}/aiida-eon-work=. After
 setup:
 
-```python
+#+begin_src python
 from aiida import orm
 computer = orm.load_computer("elja-slurm")
 computer.set_minimum_job_poll_interval(30)
-```
+#+end_src
 
 Account and partition are per-job metadata, not computer-setup fields.
 
-## Code
+* Code
 
-```shell
+#+begin_src shell
 verdi code create core.code.installed \
   --non-interactive \
   --label eonclient \
   --computer elja-slurm \
   --filepath-executable /path/to/prebuilt/eonclient \
   --default-calc-job-plugin eon
-```
+#+end_src
 
-Or edit `examples/elja/code.yml` and pass `--config`. There is no
-site-wide `eonclient` path.
+Or edit =examples/elja/code.yml= and pass =--config=. There is no
+site-wide =eonclient= path.
 
 If the binary needs the OpenHPC libstdc++ or Lmod, put those exports
-in `prepend_text`. Batch shells start with an empty `MODULEPATH`;
-init Lmod before `module load` if you use site modules.
+in =prepend_text=. Batch shells start with an empty =MODULEPATH=;
+init Lmod before =module load= if you use site modules.
 
-## Submit
+* Submit
 
-<!-- vale off -->
-```python
+#+begin_src python
 from aiida import orm
 from aiida.engine import run
 from aiida.plugins import CalculationFactory, DataFactory
@@ -77,14 +75,13 @@ result = run(
     structure=ConData.from_path("pos.con"),
     metadata=elja_metadata(wallclock_seconds=7200, cores=1),
 )
-```
-<!-- vale on -->
+#+end_src
 
-`elja_metadata` sets `queue_name="s-normal"` and `account="chem-ui"`.
-Pass `queue=` or `account=` if your allocation differs.
+=elja_metadata= sets ~queue_name="s-normal"~ and ~account="chem-ui"~.
+Pass ~queue=~ or ~account=~ if your allocation differs.
 
 Hold a long campaign in a named tmux on the login node.
 
-This path is `CalculationFactory("eon")`. The older jump-to-converge
-campaign (`aiida-shell` plus an ensemble script) is a different
+This path is =CalculationFactory("eon")=. The older jump-to-converge
+campaign (=aiida-shell= plus an ensemble script) is a different
 product.

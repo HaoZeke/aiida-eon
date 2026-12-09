@@ -38,7 +38,7 @@ verdi code create core.code.installed \
   --default-calc-job-plugin eon
 ```
 
-On Elja (login-node AiiDA + Slurm) see [docs/elja.md](docs/elja.md).
+On Elja (login-node AiiDA + Slurm) see [docs/orgmode/elja.org](docs/orgmode/elja.org).
 
 ## Usage
 
