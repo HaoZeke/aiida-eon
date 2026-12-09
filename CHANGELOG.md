@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.3.3
+
+Migrated documentation to Org-mode Sphinx with `robots.txt` and `llms.txt` SEO assets, preserved missing energies as `None`, added readcon spec-3 metadata support, and SHA-pinned GitHub Actions.
 ## 0.3.2
 
 Rewrote the 0.3.1 changelog line. No code change.

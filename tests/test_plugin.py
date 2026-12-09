@@ -116,4 +116,4 @@ def test_elja_helpers():
 def test_version():
     import aiida_eon
 
-    assert aiida_eon.__version__ == "0.3.2"
+    assert aiida_eon.__version__ == "0.3.3"
