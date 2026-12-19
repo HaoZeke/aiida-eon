@@ -33,6 +33,10 @@ tests = [
 ]
 docs = [
     "sphinx",
+    "sphinx-copybutton",
+    "sphinx-design",
+    "sphinx-sitemap",
+    "shibuya",
 ]
 
 [project.urls]

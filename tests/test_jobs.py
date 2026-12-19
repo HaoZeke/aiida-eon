@@ -99,7 +99,12 @@ def test_neb_file_initializer_drops_endpoints():
         "Main": {"job": "nudged_elastic_band"},
         "Nudged Elastic Band": {"initializer": "file", "initial_path_in": "path.list"},
     }
-    assert required_inputs_for(spec, sections) == ()
+    assert required_inputs_for(spec, sections) == ("path.list",)
+    abs_sections = {
+        "Main": {"job": "nudged_elastic_band"},
+        "Nudged Elastic Band": {"initializer": "file", "initial_path_in": "/abs/path.list"},
+    }
+    assert required_inputs_for(spec, abs_sections) == ()
     assert "reactant.con" in required_inputs_for(spec, {"Main": {"job": "neb"}})
 
 

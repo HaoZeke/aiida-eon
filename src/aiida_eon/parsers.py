@@ -9,7 +9,13 @@ from aiida.orm import Dict, SinglefileData
 from aiida.parsers.parser import Parser
 
 from .data import ConData
-from .io import job_failed, job_result_scalars, link_label, parse_results_dat
+from .io import (
+    empty_results,
+    job_failed,
+    job_result_scalars,
+    link_label,
+    parse_results_dat,
+)
 from .jobs import get_job_spec, is_client_job, job_from_parameters
 
 _SIDECAR_SUFFIXES = (".dat", ".xyz", ".json", ".log", ".ckpt")
@@ -20,6 +26,7 @@ _INPUT_CON_SKIP = frozenset(
         "matter1.con",
         "matter2.con",
         "ts.con",
+        "direction.dat",
     }
 )
 
@@ -42,10 +49,15 @@ class EonParser(Parser):
             style = "value_key"
 
         try:
-            with self.retrieved.open("results.dat", mode="r") as handle:
-                text = handle.read()
+            with self.retrieved.open("results.dat", mode="rb") as handle:
+                text = handle.read().decode("utf-8")
             parsed = parse_results_dat(text, style=style)
-        except (OSError, UnicodeError, ValueError):
+            if not parsed:
+                if style == "empty":
+                    parsed = empty_results()
+                else:
+                    return self.exit_codes.ERROR_PARSING_RESULTS
+        except (OSError, UnicodeError, ValueError, TypeError):
             return self.exit_codes.ERROR_PARSING_RESULTS
 
         self.out("results", Dict(dict=parsed))
@@ -56,20 +68,32 @@ class EonParser(Parser):
                 continue
             path = PurePosixPath(name)
             if path.suffix == ".con":
-                with self.retrieved.open(name, mode="rb") as handle:
-                    node = ConData(file=handle, filename=path.name)
+                try:
+                    with self.retrieved.open(name, mode="rb") as handle:
+                        node = ConData(file=handle, filename=path.name)
+                except (OSError, UnicodeError, ValueError, TypeError):
+                    return self.exit_codes.ERROR_PARSING_RESULTS
                 key = link_label(path.stem)
                 dest = f"structures.{key}"
-                if dest not in self.outputs:
-                    self.out(dest, node)
+                n = 2
+                while dest in self.outputs:
+                    dest = f"structures.{key}_{n}"
+                    n += 1
+                self.out(dest, node)
                 continue
             if path.suffix in _SIDECAR_SUFFIXES or path.name == "client.log":
-                with self.retrieved.open(name, mode="rb") as handle:
-                    node = SinglefileData(file=handle, filename=path.name)
+                try:
+                    with self.retrieved.open(name, mode="rb") as handle:
+                        node = SinglefileData(file=handle, filename=path.name)
+                except (OSError, UnicodeError, ValueError, TypeError):
+                    return self.exit_codes.ERROR_PARSING_RESULTS
                 key = link_label(path.name)
                 dest = f"files.{key}"
-                if dest not in self.outputs:
-                    self.out(dest, node)
+                n = 2
+                while dest in self.outputs:
+                    dest = f"files.{key}_{n}"
+                    n += 1
+                self.out(dest, node)
 
         if job_failed(parsed):
             return self.exit_codes.ERROR_JOB_FAILED
