@@ -1,0 +1,15 @@
+name: docs
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  docs:
+    uses: stackhands/.github/.github/workflows/docs.yml@5f32bbaf32c05f02b53ee0672ddd13ac9c021e3d # main
