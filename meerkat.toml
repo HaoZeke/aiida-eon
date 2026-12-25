@@ -1,0 +1,4 @@
+[version]
+files = [
+  { path = "tests/test_plugin.py", text = '__version__ == "{version}"' },
+]
