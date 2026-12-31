@@ -27,6 +27,41 @@ from .jobs import (
 _STRUCTURE_TYPES = (SinglefileData, ConData)
 
 
+def safe_cwd_name(name: str) -> str:
+    """Basename safe to place in the eonclient CWD."""
+    cleaned = str(name).replace("\\", "/").split("/")[-1]
+    if (
+        not cleaned
+        or cleaned in {".", ".."}
+        or cleaned.startswith(".")
+        or any(char.isspace() for char in cleaned)
+    ):
+        raise ValueError(f"unsafe workdir filename {name!r}")
+    return cleaned
+
+
+def port_filename(key: str) -> str:
+    """Map an AiiDA port label to a filename. ``_dot_`` encodes ``.``."""
+    return safe_cwd_name(str(key).replace("_dot_", "."))
+
+
+def folder_files(folder_node: FolderData, prefix: str = "") -> list[str]:
+    """Files under a FolderData, including one level of nesting and deeper."""
+    files: list[str] = []
+    for name in folder_node.list_object_names(prefix or "."):
+        rel = name if not prefix else f"{prefix}/{name}"
+        try:
+            children = folder_node.list_object_names(rel)
+        except OSError:
+            files.append(rel)
+            continue
+        if children:
+            files.extend(folder_files(folder_node, rel))
+        else:
+            files.append(rel)
+    return files
+
+
 class EonCalculation(CalcJob):
     """Run one eOn client job (any ``makeJob`` type).
 
@@ -116,8 +151,8 @@ class EonCalculation(CalcJob):
             valid_type=SinglefileData,
             required=False,
             dynamic=True,
-            help="Arbitrary extra workdir files. Destination is the "
-            "namespace key (extra_files['ts.con'] -> ts.con).",
+            help="Arbitrary extra workdir files. Port labels cannot contain "
+            "'.'; use _dot_ (extra_files['ts_dot_con'] -> ts.con).",
         )
         spec.input(
             "potfiles",
@@ -184,41 +219,36 @@ class EonCalculation(CalcJob):
         local_copy_list = []
         copied_dests: set[str] = set()
 
+        def add_copy(uuid: str, src: str, dest: str) -> None:
+            if dest in copied_dests:
+                raise ValueError(
+                    f"job {job!r} writes workdir file {dest!r} more than once"
+                )
+            local_copy_list.append((uuid, src, dest))
+            copied_dests.add(dest)
+
         if "structure" in self.inputs:
             dest = spec.structure_dest or "pos.con"
             node = self.inputs.structure
-            local_copy_list.append((node.uuid, node.filename, dest))
-            copied_dests.add(dest)
+            add_copy(node.uuid, node.filename, safe_cwd_name(dest))
 
         for port, dest in PORT_TO_DEST.items():
             if port == "structure" or not dest:
                 continue
             if port not in self.inputs:
                 continue
-            if dest in copied_dests:
-                continue
             node = self.inputs[port]
-            local_copy_list.append((node.uuid, node.filename, dest))
-            copied_dests.add(dest)
+            add_copy(node.uuid, node.filename, safe_cwd_name(dest))
 
         if "extra_files" in self.inputs:
             extras = self.inputs.extra_files
             for key, node in extras.items():
-                dest = str(key)
-                if dest in copied_dests:
-                    continue
-                local_copy_list.append((node.uuid, node.filename, dest))
-                copied_dests.add(dest)
+                add_copy(node.uuid, node.filename, port_filename(key))
 
         if "potfiles" in self.inputs:
             folder_node: FolderData = self.inputs.potfiles
-            for rel in folder_node.list_object_names():
-                # Client potentials open CWD files (in.lammps, POTCAR).
-                dest = rel
-                if dest in copied_dests:
-                    continue
-                local_copy_list.append((folder_node.uuid, rel, dest))
-                copied_dests.add(dest)
+            for rel in folder_files(folder_node):
+                add_copy(folder_node.uuid, rel, safe_cwd_name(rel))
 
         missing = [
             name

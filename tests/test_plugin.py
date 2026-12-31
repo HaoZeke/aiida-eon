@@ -58,11 +58,12 @@ def test_condata_persists_compatibility_and_frame_metadata(tmp_path):
     from aiida.manage.configuration import load_profile
     from aiida.manage.manager import get_manager
     from aiida.storage.sqlite_temp import SqliteTempBackend
+
     from aiida_eon.data import ConData
 
     manager = get_manager()
     previous = manager.get_profile()
-    profile = load_profile(
+    load_profile(
         SqliteTempBackend.create_profile("test-aiida-eon-condata"),
         allow_switch=True,
     )
@@ -86,7 +87,11 @@ def test_condata_persists_compatibility_and_frame_metadata(tmp_path):
 
 
 def test_workchain_specs_expose_calc():
-    from aiida_eon.workflows import EonAkmcWorkChain, EonMinimizeWorkChain, EonNebWorkChain
+    from aiida_eon.workflows import (
+        EonAkmcWorkChain,
+        EonMinimizeWorkChain,
+        EonNebWorkChain,
+    )
 
     min_spec = EonMinimizeWorkChain.spec()
     assert min_spec.inputs["calc"]["structure"].required
@@ -101,7 +106,12 @@ def test_workchain_specs_expose_calc():
 
 
 def test_elja_helpers():
-    from aiida_eon.helpers import ELJA_ACCOUNT, ELJA_QUEUE, ELJA_QUEUE_ANY_CPU, elja_metadata
+    from aiida_eon.helpers import (
+        ELJA_ACCOUNT,
+        ELJA_QUEUE,
+        ELJA_QUEUE_ANY_CPU,
+        elja_metadata,
+    )
 
     meta = elja_metadata(wallclock_seconds=3600, cores=4)
     opts = meta["options"]

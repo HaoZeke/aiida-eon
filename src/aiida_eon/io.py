@@ -10,12 +10,12 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, Mapping
-
-from eon_schema.config import format_ini_value, read_ini, write_ini
-from rgpycrumbs.eon.helpers import write_eon_config
+from collections.abc import Mapping
+from typing import Any
 
 from chemparseplot.parse.eon.saddle_search import EONSaddleStatus
+from eon_schema.config import format_ini_value, read_ini, write_ini
+from rgpycrumbs.eon.helpers import write_eon_config
 
 try:
     from eon_schema.jobs import results_dat_to_dict as _schema_results_dat_to_dict
@@ -163,6 +163,8 @@ def compatibility_record(parsed: Mapping[str, Any] | None = None) -> dict[str, A
         "engine": {
             "id": values.get("engine_id", values.get("potential_type", "")),
             "version": values.get("engine_version"),
+            "protocol_version": values.get("engine_protocol_version"),
+            "layout_version": values.get("engine_layout_version"),
             "abi_version": values.get("engine_abi_version"),
             "build_identity": values.get("engine_build_identity"),
         },
@@ -231,7 +233,7 @@ def results_dat_to_dict(text: str) -> dict[str, Any]:
     if _schema_results_dat_to_dict is None:
         parsed = _local_results_dat_to_dict(text)
     else:
-        parsed = _schema_results_dat_to_dict(text)
+        parsed = dict(_schema_results_dat_to_dict(text) or {})
         for line in text.splitlines():
             parts = line.split()
             if len(parts) > 2 and parts[-1] in {
@@ -239,6 +241,14 @@ def results_dat_to_dict(text: str) -> dict[str, Any]:
                 "engine_compatibility",
             }:
                 parsed[parts[-1]] = " ".join(parts[:-1])
+        for key, value in list(parsed.items()):
+            if (
+                isinstance(value, str)
+                and " " not in value
+                and key
+                not in {"termination_reason_text", "engine_compatibility"}
+            ):
+                parsed[key] = _parse_scalar(value)
     if not parsed:
         return {}
     return {
@@ -247,6 +257,14 @@ def results_dat_to_dict(text: str) -> dict[str, Any]:
         "compatibility_record": compatibility_record(parsed),
         **parsed,
     }
+
+
+def _merge_result_line(extras: dict[str, Any], line: str) -> None:
+    """Merge one value-key line without the results.dat envelope."""
+    parsed = results_dat_to_dict(line)
+    for key in ("schema", "compatibility", "compatibility_record"):
+        parsed.pop(key, None)
+    extras.update(parsed)
 
 
 def parse_fd_table(text: str) -> dict[str, Any]:
@@ -259,7 +277,7 @@ def parse_fd_table(text: str) -> dict[str, Any]:
         if not parts:
             continue
         if len(parts) >= 2 and parts[1] in _TIMING_KEYS:
-            extras.update(results_dat_to_dict(line))
+            _merge_result_line(extras, line)
             continue
         if header is None:
             header = parts
@@ -267,7 +285,9 @@ def parse_fd_table(text: str) -> dict[str, Any]:
         try:
             rows.append([float(item) for item in parts])
         except ValueError:
-            extras.update(results_dat_to_dict(line))
+            _merge_result_line(extras, line)
+    if header is None and not rows and not extras:
+        return {}
     out: dict[str, Any] = {
         "schema": RESULTS_SCHEMA,
         "compatibility": dict(RESULTS_COMPATIBILITY),
@@ -280,25 +300,54 @@ def parse_fd_table(text: str) -> dict[str, Any]:
     return out
 
 
+def _as_int(value: Any) -> int | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    if isinstance(value, str):
+        token = value.strip()
+        try:
+            return int(token, 10)
+        except ValueError:
+            try:
+                number = float(token)
+            except ValueError:
+                return None
+            if number.is_integer():
+                return int(number)
+    return None
+
+
+def _as_bool(value: Any) -> bool | None:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int) and value in (0, 1):
+        return bool(value)
+    if isinstance(value, float) and value in (0.0, 1.0):
+        return bool(int(value))
+    if isinstance(value, str):
+        token = value.strip().lower()
+        if token in {"1", "true", "yes", "t"}:
+            return True
+        if token in {"0", "false", "no", "f"}:
+            return False
+    return None
+
+
 def job_failed(parsed: Mapping[str, Any]) -> bool:
     """True when results.dat reports a failed client job.
 
     Saddle / process-search codes are ``EONSaddleStatus`` (GOOD == 0).
     """
-    reason = parsed.get("termination_reason")
-    if isinstance(reason, int) and reason != EONSaddleStatus.GOOD.value:
+    reason = _as_int(parsed.get("termination_reason"))
+    if reason is not None and reason != EONSaddleStatus.GOOD.value:
         return True
-    good = parsed.get("good")
-    if good is False:
+    if _as_bool(parsed.get("good")) is False:
         return True
-    if isinstance(good, str) and good.lower() == "false":
-        return True
-    converged = parsed.get("converged")
-    if converged in (False, 0):
-        return True
-    if isinstance(converged, str) and converged.lower() == "false":
-        return True
-    return False
+    return _as_bool(parsed.get("converged")) is False
 
 
 def parse_results_dat(text: str, style: str = "value_key") -> dict[str, Any]:
@@ -306,6 +355,16 @@ def parse_results_dat(text: str, style: str = "value_key") -> dict[str, Any]:
     if style == "fd_table":
         return parse_fd_table(text)
     return results_dat_to_dict(text)
+    # empty style is filled by the caller when the body has no tokens
+
+
+def empty_results() -> dict[str, Any]:
+    """Envelope for a client job whose results.dat has no scalars."""
+    return {
+        "schema": RESULTS_SCHEMA,
+        "compatibility": dict(RESULTS_COMPATIBILITY),
+        "compatibility_record": compatibility_record({}),
+    }
 
 
 def _optional_energy(parsed: Mapping[str, Any], *keys: str) -> Any:
@@ -387,7 +446,11 @@ def link_label(name: str) -> str:
     """AiiDA link label: no leading underscore, no dots."""
     cleaned = name.replace(".", "_").replace("-", "_").replace("/", "_")
     cleaned = cleaned.lstrip("_")
-    return cleaned or "file"
+    if not cleaned:
+        return "file"
+    if cleaned[0].isdigit():
+        return f"n_{cleaned}"
+    return cleaned
 
 
 OUTPUT_CON_NAMES = (
@@ -409,11 +472,12 @@ OUTPUT_CON_NAMES = (
 
 __all__ = [
     "COMPATIBILITY_SCHEMA",
-    "EONSaddleStatus",
     "OUTPUT_CON_NAMES",
     "RESULTS_COMPATIBILITY",
     "RESULTS_SCHEMA",
+    "EONSaddleStatus",
     "compatibility_record",
+    "empty_results",
     "format_ini_value",
     "job_failed",
     "job_result_scalars",

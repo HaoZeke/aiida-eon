@@ -8,8 +8,8 @@ are in-process replacements and are not scheduled by this plugin.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Mapping
 
 
 @dataclass(frozen=True)
@@ -425,17 +425,41 @@ def neb_uses_file_path(sections: Mapping) -> bool:
 def required_inputs_for(spec: JobSpec, sections: Mapping | None = None) -> tuple[str, ...]:
     """Required workdir files, relaxing NEB endpoints for initializer=file."""
     if spec.name == "nudged_elastic_band" and sections and neb_uses_file_path(sections):
-        return ()
+        neb = sections.get("Nudged Elastic Band") or sections.get(
+            "Nudged_Elastic_Band"
+        ) or {}
+        raw = str(neb.get("initial_path_in") or "").strip().replace("\\", "/")
+        if raw.startswith("/"):
+            return ()
+        if not raw or raw.startswith("../") or "/../" in f"/{raw}/":
+            return spec.required_inputs
+        return (raw,)
     return spec.required_inputs
 
 
+def fold_main(sections: dict) -> dict:
+    """Shallow-copy sections and fold ``main`` into ``Main``."""
+    if not isinstance(sections, dict):
+        raise TypeError("parameters must be a nested dict of INI sections")
+    out: dict = {}
+    for name, options in sections.items():
+        if not isinstance(options, dict):
+            raise TypeError(f"INI section {name!r} must be a mapping")
+        out[str(name)] = dict(options)
+    lower = out.pop("main", None)
+    if isinstance(lower, dict):
+        main = out.setdefault("Main", {})
+        for key, value in lower.items():
+            main.setdefault(key, value)
+    return out
+
+
 def canonicalize_parameters(sections: dict) -> dict:
-    """Copy INI sections and rewrite Main.job to the magic_enum token."""
-    out = {name: dict(options) for name, options in sections.items()}
+    """Copy INI sections, fold ``main`` into ``Main``, and pin ``Main.job``."""
+    out = fold_main(sections)
     job = job_from_parameters(out)
-    main_key = "Main" if "Main" in out else "main"
-    out.setdefault(main_key, {})
-    out[main_key]["job"] = job
+    out.setdefault("Main", {})
+    out["Main"]["job"] = job
     return out
 
 

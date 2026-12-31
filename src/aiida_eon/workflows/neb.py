@@ -6,6 +6,7 @@ from aiida.engine import ToContext, WorkChain
 from aiida.orm import Dict
 
 from ..calculations import EonCalculation
+from ..jobs import neb_uses_file_path
 from ._common import force_job
 
 
@@ -31,23 +32,25 @@ class EonNebWorkChain(WorkChain):
             required=False,
             help="INI sections. Main.job is forced to nudged_elastic_band.",
         )
-        spec.inputs["calc"]["product"].required = True
         spec.outline(cls.setup, cls.run_client, cls.finalize)
         spec.expose_outputs(EonCalculation)
         spec.exit_code(400, "ERROR_SUBPROCESS", message="eonclient NEB failed.")
         spec.exit_code(
             410,
             "ERROR_MISSING_ENDPOINTS",
-            message="NEB needs calc.reactant and calc.product (or structure + product).",
+            message="NEB needs calc.reactant and calc.product (or structure + product) unless initializer=file.",
         )
 
     def setup(self):
         calc_in = self.exposed_inputs(EonCalculation, namespace="calc")
         has_reactant = "reactant" in calc_in or "structure" in calc_in
-        if not has_reactant or "product" not in calc_in:
-            return self.exit_codes.ERROR_MISSING_ENDPOINTS
         raw = self.inputs.parameters.get_dict() if "parameters" in self.inputs else {}
         self.ctx.parameters = force_job(raw, "nudged_elastic_band")
+        file_mode = neb_uses_file_path(self.ctx.parameters.get_dict())
+        if not file_mode and (
+            not has_reactant or "product" not in calc_in
+        ):
+            return self.exit_codes.ERROR_MISSING_ENDPOINTS
 
     def run_client(self):
         inputs = dict(self.exposed_inputs(EonCalculation, namespace="calc"))
